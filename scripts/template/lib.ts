@@ -4,7 +4,7 @@
 // Generic — nothing here knows about any particular project.
 
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -45,13 +45,34 @@ export const readPackageName = async (root: string): Promise<string | null> => {
 };
 
 /**
- * Tracked files (POSIX-relative paths) within the given pathspecs. Using
- * `git ls-files` is what makes the maintainer-folder rule fall out for free: a
- * folder synced only when the *source* tracks it is exactly "is it listed here".
+ * Files (POSIX-relative paths) on disk under the given relative entries — each a
+ * file or a directory walked recursively; missing entries are skipped. No git
+ * metadata and no `.gitignore` is consulted: the caller's path list (the config's
+ * `templatePaths`) is the sole driver, and the folder contents are the truth.
  */
-export const listTrackedFiles = async (cwd: string, pathspecs: readonly string[]): Promise<string[]> => {
-	const { stdout } = await execGit(['ls-files', '-z', '--', ...pathspecs], cwd);
-	return stdout.split('\0').filter(Boolean);
+export const listFilesUnder = async (root: string, entries: readonly string[]): Promise<string[]> => {
+	const files: string[] = [];
+	const visit = async (abs: string, rel: string): Promise<void> => {
+		let stats;
+		try {
+			stats = await stat(abs);
+		} catch {
+			return;
+		}
+		if (stats.isFile()) {
+			files.push(rel);
+			return;
+		}
+		if (!stats.isDirectory()) return;
+		for (const entry of await readdir(abs)) {
+			await visit(path.join(abs, entry), `${rel}/${entry}`);
+		}
+	};
+	for (const entry of entries) {
+		const rel = entry.replace(/\/+$/, '');
+		await visit(toOsPath(root, rel), rel);
+	}
+	return files;
 };
 
 /** Resolve a POSIX-relative path (as git reports it) to a native absolute path. */

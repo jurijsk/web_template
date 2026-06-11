@@ -3,6 +3,10 @@
 	"version": "0.0.0",
 	"private": true,
 	"type": "module",
+	"scripts": {
+		"import-changes": "tsx scripts/template/import-changes.ts",
+		"prepare-project": "tsx scripts/template/prepare-project.ts"
+	},
 	"devDependencies": {
 		"@types/node": "^25.6.2",
 		"tsx": "^4.22.4"

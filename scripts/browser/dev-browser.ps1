@@ -1,8 +1,9 @@
 # Launches the dev/test browser: Playwright Chromium (branded Chrome ignores
 # --load-extension since v137), CDP on :9222 for agent driving, and a
 # PERSISTENT profile — log into sites once in this window and the sessions
-# survive relaunches. If the project builds a browser extension into `dist/`,
-# it is loaded automatically; projects without one launch a plain browser.
+# survive relaunches. If the project builds a browser extension into `dist/`
+# (signalled by `dist/manifest.json`), it is loaded automatically; projects
+# without one launch a plain browser.
 $ErrorActionPreference = 'Stop'
 
 $profileDir = Join-Path $env:LOCALAPPDATA 'web_template-dev-profile'
@@ -22,8 +23,10 @@ $browserArgs = @(
 	"--hide-crash-restore-bubble"
 )
 
+# A bare `dist/` is any web build; a root manifest.json is what makes it a
+# loadable browser extension (Chrome requires one there).
 $dist = Join-Path $PSScriptRoot '..\..\dist'
-if (Test-Path $dist) {
+if (Test-Path (Join-Path $dist 'manifest.json')) {
 	$dist = Resolve-Path $dist
 	$browserArgs += "--disable-extensions-except=$dist"
 	$browserArgs += "--load-extension=$dist"
