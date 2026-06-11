@@ -1,0 +1,10 @@
+{
+	"name": "web_template",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@types/node": "^25.6.2",
+		"tsx": "^4.22.4"
+	}
+}

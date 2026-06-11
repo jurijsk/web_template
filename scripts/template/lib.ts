@@ -1,0 +1,161 @@
+/// <reference types="node" />
+
+// Git, filesystem, and `.gitignore` helpers shared by the template sync tooling.
+// Generic — nothing here knows about any particular project.
+
+import { execFile } from 'node:child_process';
+import { mkdir, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Run git in a specific repo. The buffer is generous because `git diff` of the
+ * whole template-owned tree can be large on a first sync.
+ */
+export const execGit = (args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> => execFileAsync('git', args, { cwd, maxBuffer: 64 * 1024 * 1024 });
+
+/** A NUL byte in the first 8 KB is the usual heuristic for "this is not text". */
+export const isProbablyBinary = (buffer: Uint8Array): boolean => {
+	const sampleSize = Math.min(buffer.length, 8000);
+	for (let index = 0; index < sampleSize; index += 1) {
+		if (buffer[index] === 0) return true;
+	}
+	return false;
+};
+
+/**
+ * True when the repo has no uncommitted changes (including untracked, non-ignored
+ * files). A fresh clone is the simplest way to guarantee this.
+ */
+export const isCleanTree = async (cwd: string): Promise<boolean> => {
+	const { stdout } = await execGit(['status', '--porcelain'], cwd);
+	return stdout.trim() === '';
+};
+
+/** Read a `name` field from a repo's package.json, or null if absent/unreadable. */
+export const readPackageName = async (root: string): Promise<string | null> => {
+	try {
+		const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as { name?: string };
+		return typeof pkg.name === 'string' ? pkg.name.trim() : null;
+	} catch {
+		return null;
+	}
+};
+
+/**
+ * Tracked files (POSIX-relative paths) within the given pathspecs. Using
+ * `git ls-files` is what makes the maintainer-folder rule fall out for free: a
+ * folder synced only when the *source* tracks it is exactly "is it listed here".
+ */
+export const listTrackedFiles = async (cwd: string, pathspecs: readonly string[]): Promise<string[]> => {
+	const { stdout } = await execGit(['ls-files', '-z', '--', ...pathspecs], cwd);
+	return stdout.split('\0').filter(Boolean);
+};
+
+/** Resolve a POSIX-relative path (as git reports it) to a native absolute path. */
+export const toOsPath = (root: string, posixRel: string): string => path.join(root, ...posixRel.split('/'));
+
+/**
+ * Overwrite (or create) the destination with the source's bytes, verbatim. Bytes
+ * are copied as-is so binary files survive and unchanged files produce no git diff.
+ */
+export const copyFileWholesale = async (srcAbs: string, destAbs: string): Promise<void> => {
+	const data = await readFile(srcAbs);
+	await mkdir(path.dirname(destAbs), { recursive: true });
+	await writeFile(destAbs, data);
+};
+
+/** Delete a file if it exists; ignore "already gone". */
+export const deleteFile = async (absPath: string): Promise<void> => {
+	try {
+		await unlink(absPath);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+	}
+};
+
+/**
+ * Walk up from a just-emptied directory removing now-empty dirs, stopping at the
+ * repo root or the first non-empty ancestor. Best-effort: any error ends the walk
+ * (git never commits empty directories, so a leftover one is only cosmetic).
+ */
+export const pruneEmptyDirs = async (startDirAbs: string, rootAbs: string): Promise<void> => {
+	let current = startDirAbs;
+	while (current !== rootAbs && current.startsWith(rootAbs)) {
+		try {
+			const entries = await readdir(current);
+			if (entries.length > 0) break;
+			await rmdir(current);
+		} catch {
+			break;
+		}
+		current = path.dirname(current);
+	}
+};
+
+/** Normalise a `.gitignore` entry for comparison (trim, drop trailing slashes). */
+const normaliseIgnoreEntry = (line: string): string => line.trim().replace(/\/+$/, '');
+
+/**
+ * Ensure `line` is present in the repo's `.gitignore` (appended if missing).
+ * Returns true when the file was changed.
+ */
+export const ensureGitignoreLine = async (root: string, line: string): Promise<boolean> => {
+	const gitignorePath = path.join(root, '.gitignore');
+	let content = '';
+	try {
+		content = await readFile(gitignorePath, 'utf8');
+	} catch {
+		/* no .gitignore yet — create one with just this line */
+	}
+	const target = normaliseIgnoreEntry(line);
+	if (content.split(/\r?\n/).some((existing) => normaliseIgnoreEntry(existing) === target)) return false;
+	const needsNewline = content.length > 0 && !content.endsWith('\n');
+	await writeFile(gitignorePath, `${content}${needsNewline ? '\n' : ''}${line}\n`, 'utf8');
+	return true;
+};
+
+/**
+ * Remove `line` from the repo's `.gitignore` if present. Returns true when the
+ * file was changed.
+ */
+export const removeGitignoreLine = async (root: string, line: string): Promise<boolean> => {
+	const gitignorePath = path.join(root, '.gitignore');
+	let content: string;
+	try {
+		content = await readFile(gitignorePath, 'utf8');
+	} catch {
+		return false;
+	}
+	const target = normaliseIgnoreEntry(line);
+	const lines = content.split('\n');
+	const kept = lines.filter((existing) => normaliseIgnoreEntry(existing) !== target);
+	if (kept.length === lines.length) return false;
+	await writeFile(gitignorePath, kept.join('\n'), 'utf8');
+	return true;
+};
+
+/**
+ * Simple-name `.gitignore` entries (no slashes, no globs) used to skip whole
+ * directories during a file walk — matched against each entry's base name.
+ * Comments, negations (`!`), globbed, and nested-path patterns are dropped; a
+ * missing `.gitignore` yields an empty set. Callers may add further names.
+ */
+export const getIgnoredPatterns = async (projectRoot: string): Promise<Set<string>> => {
+	const ignoredPatterns = new Set<string>();
+	try {
+		const lines = (await readFile(path.join(projectRoot, '.gitignore'), 'utf8')).split(/\r?\n/);
+		for (const line of lines) {
+			const trimmed = line.trim();
+			if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('!')) continue;
+			const cleaned = trimmed.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+			if (!cleaned || cleaned.includes('/') || /[*?[\]{}]/.test(cleaned)) continue;
+			ignoredPatterns.add(cleaned);
+		}
+	} catch {
+		/* no .gitignore — caller relies on its own explicit additions */
+	}
+	return ignoredPatterns;
+};
