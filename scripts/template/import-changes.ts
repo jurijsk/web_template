@@ -69,7 +69,7 @@ const isGitRepo = async (root: string): Promise<boolean> => {
 };
 
 /** Null means the user chose to exit (Escape, or Enter on an empty line). */
-const askDonorPath = async (): Promise<string | null> => {
+const askDonorPath = async (receiverRoot: string): Promise<string | null> => {
 	if (!stdin.isTTY || !stdout.isTTY) {
 		console.error(`[${LABEL}] Donor path is required in non-interactive mode.`);
 		console.error(`[${LABEL}] Usage: npm run import-changes -- <donor-path>`);
@@ -85,7 +85,8 @@ const askDonorPath = async (): Promise<string | null> => {
 	emitKeypressEvents(stdin, rl);
 	stdin.on('keypress', onKeypress);
 	try {
-		const answer = await rl.question('Donor repo path (Esc or empty Enter exits): ', { signal: escape.signal });
+		console.log(`Current directory: ${receiverRoot}`);
+		const answer = await rl.question('Donor directory path, relative or absolute (Esc or empty Enter exits): ', { signal: escape.signal });
 		return answer.trim() || null;
 	} catch {
 		return null;
@@ -129,7 +130,7 @@ const importChanges = async (donorPathArg: string | undefined): Promise<void> =>
 		fail('Current working tree is dirty. Commit or stash, then re-run.');
 	}
 
-	const donorPath = donorPathArg || (await askDonorPath());
+	const donorPath = donorPathArg || (await askDonorPath(receiverRoot));
 	if (!donorPath) {
 		log('No donor path given — exiting without changes.');
 		return;
