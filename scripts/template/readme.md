@@ -31,7 +31,8 @@ affects what is read from the donor (the receiver's own `.gitignore` governs
 staging afterwards, as always). Nothing is committed.
 
 ```sh
-# Stand in the receiver, point at the donor:
+# Stand in the receiver, point at the donor
+# (prompts for the donor path when the argument is omitted):
 npm run import-changes -- ../donor-project
 
 # Prepare a brand-new project from a fresh copy of the template (re-inits git,
