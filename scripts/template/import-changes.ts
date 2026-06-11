@@ -18,8 +18,9 @@
 // unstaged for you to review and commit. The config's `templatePaths` is the
 // sole driver of what syncs: neither repo's git metadata or `.gitignore` affects
 // what is read from the donor (the receiver's own `.gitignore` governs staging,
-// as always). Git is used only to require a clean receiver and to print the
-// review diff. No merge, no shared history, no stored baseline; never commits.
+// as always). Git is used only to require a clean receiver and to report which
+// copied files the receiver's ignore rules hide. No merge, no shared history,
+// no stored baseline; never commits.
 
 import { access, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -27,7 +28,7 @@ import { stdin, stdout } from 'node:process';
 import { emitKeypressEvents } from 'node:readline';
 import { createInterface } from 'node:readline/promises';
 import { MAINTAINER_TOOLING_DIR, TEMPLATE_PROJECT_NAME, templatePaths } from './config.js';
-import { copyFileWholesale, deleteFile, ensureGitignoreLine, execGit, isCleanTree, listFilesUnder, pruneEmptyDirs, readPackageName, removeGitignoreLine, toOsPath } from './lib.js';
+import { copyFileWholesale, deleteFile, ensureGitignoreLine, isCleanTree, listFilesUnder, listIgnoredPaths, pruneEmptyDirs, readPackageName, removeGitignoreLine, toOsPath } from './lib.js';
 import { substituteToken } from './substitute.js';
 
 const LABEL = 'import-changes';
@@ -93,26 +94,6 @@ const askDonorPath = async (receiverRoot: string): Promise<string | null> => {
 	} finally {
 		stdin.off('keypress', onKeypress);
 		rl.close();
-	}
-};
-
-/**
- * Temporarily stage everything to emit the rename-detected `-M80%` review diff,
- * then unstage so the result is left for the human to bulk-stage themselves.
- * Staging is the only way to get a complete diff (new files and rename pairs
- * included); the reset returns the tree to "all changes unstaged".
- */
-const emitReviewDiff = async (root: string): Promise<void> => {
-	try {
-		await execGit(['add', '-A'], root);
-		const { stdout: statOut } = await execGit(['diff', '--staged', '-M80%', '--stat'], root);
-		const { stdout: full } = await execGit(['diff', '--staged', '-M80%'], root);
-		if (statOut.trim()) {
-			process.stdout.write(`\n${statOut}\n`);
-			process.stdout.write(full.endsWith('\n') ? full : `${full}\n`);
-		}
-	} finally {
-		await execGit(['reset', '-q'], root);
 	}
 };
 
@@ -212,11 +193,20 @@ const importChanges = async (donorPathArg: string | undefined): Promise<void> =>
 		log(receiverIsTemplate ? `Removed "${MAINTAINER_TOOLING_DIR}" from this repo's .gitignore.` : `Ensured "${MAINTAINER_TOOLING_DIR}" in this repo's .gitignore.`);
 	}
 
-	// 5. Show the rename-detected review diff, then leave the tree unstaged.
-	await emitReviewDiff(receiverRoot);
+	// 5. Surface copied files the receiver's `.gitignore` hides — they are on
+	//    disk but invisible to git status, which otherwise looks like the copy
+	//    never happened. The maintainer folder is excluded: it is ignored by
+	//    design in every project, so "remove the line and re-run" would be the
+	//    wrong advice for it.
+	const ignored = (await listIgnoredPaths(receiverRoot, donorFiles)).filter((rel) => !isUnderMaintainerFolder(rel));
+	if (ignored.length > 0) {
+		log(`${ignored.length} copied file(s) are ignored by this repo's .gitignore — remove the matching line and re-run to pick them up:`);
+		for (const rel of ignored) {
+			console.log(`  ${rel}`);
+		}
+	}
 
-	log('Changes left unstaged. Review them (VS Code Source Control, or `git add -A && git diff --staged -M80%`),');
-	log('then stage what you keep and commit with ordinary git tools. Nothing was staged or committed.');
+	log('Done. Changes left unstaged.');
 };
 
 await importChanges(process.argv[2]?.trim());

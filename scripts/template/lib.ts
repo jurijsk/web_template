@@ -34,6 +34,25 @@ export const isCleanTree = async (cwd: string): Promise<boolean> => {
 	return stdout.trim() === '';
 };
 
+/**
+ * The subset of the given paths that the repo's ignore rules exclude. Lets an
+ * import tell the user which just-copied files git status will not show —
+ * without that, they look like they were never copied. Exit code 1 from
+ * `git check-ignore` simply means "none are ignored".
+ */
+export const listIgnoredPaths = async (cwd: string, posixRelPaths: readonly string[]): Promise<string[]> => {
+	if (posixRelPaths.length === 0) return [];
+	const pending = execFileAsync('git', ['check-ignore', '-z', '--stdin'], { cwd, maxBuffer: 64 * 1024 * 1024 });
+	pending.child.stdin?.end(posixRelPaths.join('\0'));
+	try {
+		const { stdout } = await pending;
+		return stdout.split('\0').filter(Boolean);
+	} catch (error) {
+		if ((error as { code?: number }).code === 1) return [];
+		throw error;
+	}
+};
+
 /** Read a `name` field from a repo's package.json, or null if absent/unreadable. */
 export const readPackageName = async (root: string): Promise<string | null> => {
 	try {

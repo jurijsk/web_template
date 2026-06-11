@@ -45,9 +45,9 @@ deletes the ones the donor dropped, rewrites the donor's project name to the
 receiver's — and the donor's absolute repo path to the receiver's, for files
 like `.mcp.json` that must carry absolute paths — fixes the maintainer-folder
 `.gitignore` line, then stops —
-leaving the result unstaged. Review it (VS Code Source Control, or
-`git add -A && git diff --staged -M80%`), stage what you keep, and commit with
-ordinary git tools. Git's own rename detection pairs moved files at staging time.
+leaving the result unstaged for review. Copied files that land under the
+receiver's `.gitignore` are listed at the end (they are on disk but invisible
+to git status); remove the matching ignore line and re-run to pick them up.
 
 ## Files
 
