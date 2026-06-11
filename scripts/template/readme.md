@@ -26,9 +26,10 @@ must have a **clean** working tree, so the import is one reviewable diff you
 accept with a bulk stage-and-commit or undo with a plain checkout. The donor's
 template-owned files are imported **as they are on disk** — uncommitted changes
 included, and the donor may be dirty. `templatePaths` in [config.ts](config.ts)
-is the sole driver of what syncs; neither repo's git metadata or `.gitignore`
-affects what is read from the donor (the receiver's own `.gitignore` governs
-staging afterwards, as always). Nothing is committed.
+is the sole driver of what syncs, and an `!`-prefixed entry excludes a path —
+never copied from the donor, never deleted on the receiver; neither repo's git
+metadata or `.gitignore` affects what is read from the donor (the receiver's
+own `.gitignore` governs staging afterwards, as always). Nothing is committed.
 
 ```sh
 # Stand in the receiver, point at the donor

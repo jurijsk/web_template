@@ -65,13 +65,21 @@ export const readPackageName = async (root: string): Promise<string | null> => {
 
 /**
  * Files (POSIX-relative paths) on disk under the given relative entries — each a
- * file or a directory walked recursively; missing entries are skipped. No git
- * metadata and no `.gitignore` is consulted: the caller's path list (the config's
- * `templatePaths`) is the sole driver, and the folder contents are the truth.
+ * file or a directory walked recursively; missing entries are skipped. An entry
+ * prefixed `!` excludes that path (file or whole folder) no matter what the
+ * other entries include — the sync never copies, deletes, or rewrites it. No
+ * git metadata and no `.gitignore` is consulted: the caller's path list (the
+ * config's `templatePaths`) is the sole driver, and the folder contents are
+ * the truth.
  */
 export const listFilesUnder = async (root: string, entries: readonly string[]): Promise<string[]> => {
+	const cleaned = entries.map((entry) => entry.replace(/\/+$/, ''));
+	const excludedPrefixes = cleaned.filter((entry) => entry.startsWith('!')).map((entry) => entry.slice(1));
+	const isExcluded = (rel: string): boolean => excludedPrefixes.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
+
 	const files: string[] = [];
 	const visit = async (abs: string, rel: string): Promise<void> => {
+		if (isExcluded(rel)) return;
 		let stats;
 		try {
 			stats = await stat(abs);
@@ -87,8 +95,7 @@ export const listFilesUnder = async (root: string, entries: readonly string[]): 
 			await visit(path.join(abs, entry), `${rel}/${entry}`);
 		}
 	};
-	for (const entry of entries) {
-		const rel = entry.replace(/\/+$/, '');
+	for (const rel of cleaned.filter((entry) => !entry.startsWith('!'))) {
 		await visit(toOsPath(root, rel), rel);
 	}
 	return files;

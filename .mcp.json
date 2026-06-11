@@ -1,0 +1,30 @@
+{
+	"mcpServers": {
+		"playwright": {
+			"command": "npx",
+			"args": [
+				"@playwright/mcp@latest",
+				"--config", "C:/polygon/READER/web_template/playwright-mcp.config.json",
+				"--init-script", "C:/polygon/READER/web_template/scripts/browser/drive-lock.js",
+				"--output-dir", "tmp/playwright"
+			]
+		},
+		"mdn": {
+			"type": "http",
+			"url": "https://mcp.mdn.mozilla.net/"
+		},
+		"chrome-devtools": {
+			"type": "stdio",
+			"command": "npx",
+			"args": [
+				"-y", "chrome-devtools-mcp@latest",
+				"--no-usage-statistics",
+				"--isolated",
+				"--executablePath=C:/Users/jurijs/AppData/Local/ms-playwright/chromium-1223/chrome-win64/chrome.exe",
+				"--chromeArg=--disable-extensions-except=C:/polygon/READER/web_template/dist",
+				"--chromeArg=--load-extension=C:/polygon/READER/web_template/dist",
+				"--ignoreDefaultChromeArg=--disable-extensions"
+			]
+		}
+	}
+}

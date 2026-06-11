@@ -6,7 +6,9 @@
 /**
  * The set of paths the template owns and that sync in both directions. Everything
  * outside this set — application source, content, data — is project-owned and is
- * never read or written by sync.
+ * never read or written by sync. An entry prefixed `!` excludes that path (file
+ * or whole folder) from the set even when another entry covers it: never copied
+ * from the donor, never deleted on the receiver.
  *
  * Candidates to add when two projects share more infrastructure:
  * `package.json`, `package-lock.json`, `tsconfig.json`, `.gitignore`,
