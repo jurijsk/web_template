@@ -140,11 +140,31 @@ const importChanges = async (sourcePathArg: string | undefined): Promise<void> =
 		deleted += 1;
 	}
 
-	// 3. Rewrite the project-name token from the source's to the destination's in
-	//    the copied content files. The maintainer folder is excluded: its config
-	//    carries the literal template name on every repo and must not be rewritten
-	//    (matching prepare-project's own exclusions).
+	// 3. Rewrite the source's identity to the destination's in the copied content
+	//    files. The maintainer folder is excluded: its config carries the literal
+	//    template name on every repo and must not be rewritten (matching
+	//    prepare-project's own exclusions).
 	const substituteTargets = sourceFiles.filter((rel) => !isUnderMaintainerFolder(rel)).map((rel) => toOsPath(destRoot, rel));
+
+	// 3a. The source repo's absolute root -> the destination's, in the slash
+	//     styles a config file may carry on Windows (forward, native, and
+	//     JSON-escaped backslashes) — files like `.mcp.json` need absolute paths
+	//     (Chrome's --load-extension rejects relative ones), and relying on the
+	//     name token to fix them only works when both repos share a parent
+	//     folder. Must run before the name pass, which destroys the root match.
+	//     Case-insensitive: Windows paths compare that way. Deduped because on
+	//     POSIX all three styles collapse into one.
+	const slashStyles = new Map<string, string>([
+		[sourceRoot.split(path.sep).join('/'), destRoot.split(path.sep).join('/')],
+		[sourceRoot, destRoot],
+		[sourceRoot.split(path.sep).join('\\\\'), destRoot.split(path.sep).join('\\\\')],
+	]);
+	let pathRewrites = 0;
+	for (const [fromRoot, toRoot] of slashStyles) {
+		pathRewrites += (await substituteToken(substituteTargets, fromRoot, toRoot, { ignoreCase: true })).replacements;
+	}
+
+	// 3b. The bare project-name token.
 	const subst = await substituteToken(substituteTargets, sourceName, destName);
 
 	// 4. Fix the maintainer-folder `.gitignore` line for the destination: the
@@ -153,7 +173,7 @@ const importChanges = async (sourcePathArg: string | undefined): Promise<void> =
 	const destIsTemplate = destName === TEMPLATE_PROJECT_NAME;
 	const gitignoreChanged = destIsTemplate ? await removeGitignoreLine(destRoot, MAINTAINER_TOOLING_DIR) : await ensureGitignoreLine(destRoot, MAINTAINER_TOOLING_DIR);
 
-	log(`Copied ${sourceFiles.length} file(s); deleted ${deleted}; rewrote "${sourceName}" -> "${destName}" in ${subst.filesChanged} file(s) (${subst.replacements} occurrence(s)).`);
+	log(`Copied ${sourceFiles.length} file(s); deleted ${deleted}; rewrote "${sourceName}" -> "${destName}" in ${subst.filesChanged} file(s) (${subst.replacements} occurrence(s)) and ${pathRewrites} absolute path(s).`);
 	if (gitignoreChanged) {
 		log(destIsTemplate ? `Removed "${MAINTAINER_TOOLING_DIR}" from this repo's .gitignore.` : `Ensured "${MAINTAINER_TOOLING_DIR}" in this repo's .gitignore.`);
 	}

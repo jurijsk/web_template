@@ -18,13 +18,14 @@ const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\
  * Parameterised by from-token, to-token, and the file set — the caller decides
  * which files; this only rewrites the literal token. A distinctive project name
  * makes false positives unlikely (avoid naming projects after common words).
- * Binary files are skipped.
+ * Binary files are skipped. `ignoreCase` exists for rewriting Windows paths,
+ * which compare case-insensitively (`c:/...` and `C:/...` are the same place).
  */
-export const substituteToken = async (files: readonly string[], fromToken: string, toToken: string): Promise<SubstituteResult> => {
+export const substituteToken = async (files: readonly string[], fromToken: string, toToken: string, options?: { ignoreCase?: boolean }): Promise<SubstituteResult> => {
 	const result: SubstituteResult = { filesChanged: 0, replacements: 0 };
 	if (!fromToken || fromToken === toToken) return result;
 
-	const regex = new RegExp(escapeRegExp(fromToken), 'g');
+	const regex = new RegExp(escapeRegExp(fromToken), options?.ignoreCase ? 'gi' : 'g');
 	for (const file of files) {
 		let buffer: Buffer;
 		try {

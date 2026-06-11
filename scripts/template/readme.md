@@ -41,7 +41,9 @@ npm run prepare-project -- "new-project"
 
 `import-changes` copies the donor's template-owned files over the receiver's,
 deletes the ones the donor dropped, rewrites the donor's project name to the
-receiver's, fixes the maintainer-folder `.gitignore` line, then stops —
+receiver's — and the donor's absolute repo path to the receiver's, for files
+like `.mcp.json` that must carry absolute paths — fixes the maintainer-folder
+`.gitignore` line, then stops —
 leaving the result unstaged. Review it (VS Code Source Control, or
 `git add -A && git diff --staged -M80%`), stage what you keep, and commit with
 ordinary git tools. Git's own rename detection pairs moved files at staging time.
